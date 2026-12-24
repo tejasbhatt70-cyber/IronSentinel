@@ -13,7 +13,9 @@ The map `/Game/Maps/L_IronSentinel` is built by `Scripts/BuildIronSentinel.py` f
 
 ![Unreal game window](screenshots/unreal-window.png)
 
-This is the Unreal game window as captured on the last run. The sky sphere and lighting render; the textured hero and buildings were imported, but the in-game view was not fully verified on the test PC (Intel UHD Graphics, 1 GB shared). Shader compilation takes several minutes on that hardware.
+The game window: the textured hero hovers in front of the PlayerStart camera, with textured skyscrapers, ground and sky behind it. Shader compilation takes a few minutes on the first run on slow hardware (Intel UHD Graphics, 1 GB shared).
+
+The FBX buildings import at about 2 m tall. The build script scales them to 40-90 m high, stands them on the ground and spreads them around the map. The hero is a static mesh actor placed in front of the player camera.
 
 ## Rebuild the map
 

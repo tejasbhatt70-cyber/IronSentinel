@@ -1,3 +1,4 @@
+import math
 import os
 import random
 import shutil
@@ -66,11 +67,10 @@ def import_texture(src_path, dest, name=None):
 def make_material(name, color, two_sided=False, unlit=False):
     path = f"{ASSET_ROOT}/Materials/{name}"
     if unreal.EditorAssetLibrary.does_asset_exist(path):
-        material = unreal.EditorAssetLibrary.load_asset(path)
-    else:
-        material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-            name, f"{ASSET_ROOT}/Materials", unreal.Material, unreal.MaterialFactoryNew()
-        )
+        return unreal.EditorAssetLibrary.load_asset(path)
+    material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, f"{ASSET_ROOT}/Materials", unreal.Material, unreal.MaterialFactoryNew()
+    )
     if not material:
         raise RuntimeError(f"Could not create material {path}")
     shading_model = unreal.MaterialShadingModel.MSM_UNLIT if unlit else unreal.MaterialShadingModel.MSM_DEFAULT_LIT
@@ -155,6 +155,10 @@ def fbm_path(fbx_name, tex_name):
     return os.path.join(FBX_ROOT, f"{stem}.fbm", tex_name)
 
 
+def mesh_height(mesh):
+    return max(mesh.get_bounds().box_extent.z * 2.0, 1.0)
+
+
 def main():
     for d in ["/Game/Maps", ASSET_ROOT, f"{ASSET_ROOT}/Materials",
               f"{ASSET_ROOT}/Models", f"{ASSET_ROOT}/Textures"]:
@@ -228,30 +232,36 @@ def main():
         spawn_mesh_actor(f"Hill_{i}", cube, (x, y, h / 2),
                         (random.uniform(8, 20), random.uniform(8, 20), h / 100.0), mats["ground"])
 
+    # The FBX buildings import at about 2 m tall, so scale each one to a real
+    # skyscraper height (40-90 m) and stand it on the ground.
     random.seed(42)
-    for i in range(20):
-        if not building_meshes:
-            break
+    placed = []
+    attempts = 0
+    i = 0
+    while building_meshes and len(placed) < 20 and attempts < 300:
+        attempts += 1
         m = building_meshes[i % len(building_meshes)]
-        x = random.randint(-3000, 3000)
-        y = random.randint(-3000, 3000)
-        if abs(x) < 400 and abs(y) < 400:
+        angle = random.uniform(0.0, 2.0 * math.pi)
+        radius = random.uniform(6000.0, 14000.0)
+        x = int(math.cos(angle) * radius)
+        y = int(math.sin(angle) * radius)
+        if any((x - px) ** 2 + (y - py) ** 2 < 3200 ** 2 for px, py in placed):
             continue
-        scale = 0.8 + random.random() * 0.6
-        rot = unreal.Rotator(0, random.randint(0, 360), 0)
-        spawn_mesh_actor(f"Building_{i}", m, (x, y, 0), (scale, scale, scale), rotation=rot)
+        target_height = random.uniform(4000.0, 9000.0)
+        scale = target_height / mesh_height(m)
+        z = m.get_bounds().box_extent.z * scale
+        rot = unreal.Rotator(roll=0.0, pitch=0.0, yaw=float(random.randint(0, 360)))
+        spawn_mesh_actor(f"Building_{i}", m, (x, y, z), (scale, scale, scale), rotation=rot)
+        placed.append((x, y))
+        i += 1
+    log(f"buildings placed: {len(placed)}")
 
-    pawn = unreal.EditorLevelLibrary.spawn_actor_from_class(
-        unreal.DefaultPawn, unreal.Vector(0, 0, 300), unreal.Rotator(0, 0, 0))
-    if pawn:
-        pawn.set_actor_label("IronSentinel_Hero")
-        mesh_comp = pawn.get_editor_property("mesh_component")
-        if mesh_comp and hero_mesh:
-            mesh_comp.set_static_mesh(hero_mesh)
-            log("hero mesh attached")
-        else:
-            log(f"hero mesh/comp missing: mesh={hero_mesh} comp={mesh_comp}")
-        pawn.set_actor_scale3d(unreal.Vector(2, 2, 2))
+    # Hero hovers in front of the PlayerStart camera, like a third person view.
+    if hero_mesh:
+        hero_actor = spawn_mesh_actor(
+            "IronSentinel_Hero", hero_mesh, (360, 0, 270), (1.0, 1.0, 1.0), collision=False,
+            rotation=unreal.Rotator(roll=0.0, pitch=0.0, yaw=180.0))
+        log(f"hero actor: {hero_actor}")
 
     ps = unreal.EditorLevelLibrary.spawn_actor_from_class(
         unreal.PlayerStart, unreal.Vector(0, 0, 350), unreal.Rotator(0, 0, 0))
@@ -259,7 +269,7 @@ def main():
         ps.set_actor_label("PlayerStart")
 
     sun = unreal.EditorLevelLibrary.spawn_actor_from_class(
-        unreal.DirectionalLight, unreal.Vector(0, 0, 1000), unreal.Rotator(-45, 30, 0))
+        unreal.DirectionalLight, unreal.Vector(0, 0, 1000), unreal.Rotator(roll=0.0, pitch=-45.0, yaw=30.0))
     if sun:
         comp = sun.get_component_by_class(unreal.DirectionalLightComponent)
         comp.set_editor_properties({"intensity": 10.0, "light_color": unreal.Color(255, 245, 220, 255)})
@@ -284,7 +294,8 @@ def main():
         sky_sphere.set_actor_scale3d(unreal.Vector(10000, 10000, 10000))
         sky_sphere.set_actor_label("SkySphere")
 
-    if not unreal.EditorLevelLibrary.save_current_level():
+    world = unreal.EditorLevelLibrary.get_editor_world()
+    if not unreal.EditorLoadingAndSavingUtils.save_map(world, MAP_PATH):
         raise RuntimeError("map did not save")
     unreal.EditorAssetLibrary.save_directory(ASSET_ROOT, only_if_is_dirty=False, recursive=True)
     log(f"SAVED {MAP_PATH}")
