@@ -3,3 +3,6 @@ DerivedDataCache/
 Intermediate/
 Saved/
 *.tmp
+
+__pycache__/
+*.pyc
