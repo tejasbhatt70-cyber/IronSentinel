@@ -2,7 +2,7 @@
 
 Blueprint-only Unreal Engine 5.9 project for Iron Man style flight combat.
 
-The map `/Game/Maps/L_IronSentinel` is built by `Scripts/BuildIronSentinel.py` from the FBX models in `Import/`. The script imports the models and textures, creates the materials, and places the ground, lake, hills, buildings, hero pawn, lights and sky sphere.
+The map `/Game/Maps/L_IronSentinel` is built by `Scripts/BuildIronSentinel.py` from the FBX models in `Import/`. The script imports the models and textures, creates the materials, creates the hero pawn and game mode blueprints, and places the ground, lake, hills, buildings, lights and sky sphere.
 
 ## Open and run
 
@@ -13,9 +13,11 @@ The map `/Game/Maps/L_IronSentinel` is built by `Scripts/BuildIronSentinel.py` f
 
 ![Unreal game window](screenshots/unreal-window.png)
 
-The game window: the textured hero hovers in front of the PlayerStart camera, with textured skyscrapers, ground and sky behind it. Shader compilation takes a few minutes on the first run on slow hardware (Intel UHD Graphics, 1 GB shared).
+The game window: the textured hero hovers in front of the player camera, with textured skyscrapers, ground and sky behind it. Shader compilation takes a few minutes on the first run on slow hardware (Intel UHD Graphics, 1 GB shared).
 
-The FBX buildings import at about 2 m tall. The build script scales them to 40-90 m high, stands them on the ground and spreads them around the map. The hero is a static mesh actor placed in front of the player camera.
+The FBX buildings import at about 2 m tall. The build script scales them to 40-90 m high, stands them on the ground and spreads them around the map.
+
+The hero is part of the player pawn. The blueprint `BP_HeroPawn` is a child of the engine DefaultPawn and uses the hero model as its mesh, placed in front of the camera, facing it. The hero therefore moves and turns together with the player. The blueprint `BP_IronSentinelGameMode` sets the game mode to use `BP_HeroPawn`.
 
 ## Rebuild the map
 

@@ -7,6 +7,8 @@ import unreal
 FBX_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Import"))
 ASSET_ROOT = "/Game/IronSentinel"
 MAP_PATH = "/Game/Maps/L_IronSentinel"
+BLUEPRINT_ROOT = f"{ASSET_ROOT}/Blueprints"
+GAMEMODE_BP = f"{BLUEPRINT_ROOT}/BP_IronSentinelGameMode"
 
 
 def log(message):
@@ -144,7 +146,7 @@ def spawn_mesh_actor(label, mesh, location, scale, material=None, collision=True
     if material:
         component.set_material(0, material)
     if not collision:
-        component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        component.set_collision_profile_name("NoCollision")
     actor.set_actor_scale3d(unreal.Vector(scale[0], scale[1], scale[2]))
     actor.set_actor_label(label)
     return actor
@@ -159,9 +161,61 @@ def mesh_height(mesh):
     return max(mesh.get_bounds().box_extent.z * 2.0, 1.0)
 
 
+def make_blueprint(name, parent_class):
+    path = f"{BLUEPRINT_ROOT}/{name}"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        return unreal.EditorAssetLibrary.load_asset(path)
+    factory = unreal.BlueprintFactory()
+    factory.set_editor_property("parent_class", parent_class)
+    bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, BLUEPRINT_ROOT, unreal.Blueprint, factory
+    )
+    if not bp:
+        raise RuntimeError(f"Could not create blueprint {path}")
+    return bp
+
+
+def make_hero_pawn(hero_mesh):
+    # The player pawn itself is the hero: its mesh is the hero model, placed in
+    # front of the camera. So it moves and turns together with the player.
+    pawnd_bp = make_blueprint("BP_HeroPawn", unreal.DefaultPawn)
+    unreal.BlueprintEditorLibrary.compile_blueprint(pawnd_bp)
+    pawn_class = pawnd_bp.generated_class()
+    if not pawn_class:
+        raise RuntimeError("BP_HeroPawn did not compile")
+    cdo = unreal.get_default_object(pawn_class)
+    comp = cdo.get_editor_property("mesh_component")
+    if comp is None:
+        raise RuntimeError("DefaultPawn has no mesh component")
+    comp.set_editor_property("static_mesh", hero_mesh)
+    comp.set_editor_property("relative_location", unreal.Vector(360.0, 0.0, -80.0))
+    comp.set_editor_property("relative_rotation", unreal.Rotator(roll=0.0, pitch=0.0, yaw=180.0))
+    # The default pawn mesh is tiny and hidden from the player; bring the hero
+    # back to full size and make it visible from the player camera.
+    comp.set_editor_property("relative_scale3d", unreal.Vector(1.0, 1.0, 1.0))
+    comp.set_editor_property("owner_no_see", False)
+    comp.set_editor_property("cast_shadow", True)
+    comp.set_collision_profile_name("NoCollision")
+    unreal.EditorAssetLibrary.save_asset(f"{BLUEPRINT_ROOT}/BP_HeroPawn", only_if_is_dirty=False)
+    log(f"hero pawn: {pawn_class.get_path_name()}")
+
+    gm_bp = make_blueprint("BP_IronSentinelGameMode", unreal.GameModeBase)
+    gm_class = gm_bp.generated_class()
+    if not gm_class:
+        unreal.BlueprintEditorLibrary.compile_blueprint(gm_bp)
+        gm_class = gm_bp.generated_class()
+    if not gm_class:
+        raise RuntimeError("BP_IronSentinelGameMode did not compile")
+    gm_cdo = unreal.get_default_object(gm_class)
+    gm_cdo.set_editor_property("default_pawn_class", pawn_class)
+    unreal.EditorAssetLibrary.save_asset(GAMEMODE_BP, only_if_is_dirty=False)
+    log(f"game mode: {gm_class.get_path_name()} pawn={gm_cdo.get_editor_property('default_pawn_class')}")
+    return pawn_class
+
+
 def main():
     for d in ["/Game/Maps", ASSET_ROOT, f"{ASSET_ROOT}/Materials",
-              f"{ASSET_ROOT}/Models", f"{ASSET_ROOT}/Textures"]:
+              f"{ASSET_ROOT}/Models", f"{ASSET_ROOT}/Textures", BLUEPRINT_ROOT]:
         unreal.EditorAssetLibrary.make_directory(d)
 
     mats = {
@@ -256,12 +310,9 @@ def main():
         i += 1
     log(f"buildings placed: {len(placed)}")
 
-    # Hero hovers in front of the PlayerStart camera, like a third person view.
+    # The player pawn is the hero, so the hero follows the player camera.
     if hero_mesh:
-        hero_actor = spawn_mesh_actor(
-            "IronSentinel_Hero", hero_mesh, (360, 0, 270), (1.0, 1.0, 1.0), collision=False,
-            rotation=unreal.Rotator(roll=0.0, pitch=0.0, yaw=180.0))
-        log(f"hero actor: {hero_actor}")
+        make_hero_pawn(hero_mesh)
 
     ps = unreal.EditorLevelLibrary.spawn_actor_from_class(
         unreal.PlayerStart, unreal.Vector(0, 0, 350), unreal.Rotator(0, 0, 0))
@@ -290,7 +341,9 @@ def main():
         sc = sky_sphere.get_editor_property("static_mesh_component")
         sc.set_static_mesh(sphere)
         sc.set_material(0, mats["sky"])
-        sc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        # NoCollision profile: a disabled flag alone still lets the huge sky
+        # sphere push the flying pawn out to its surface (Z = 500,000).
+        sc.set_collision_profile_name("NoCollision")
         sky_sphere.set_actor_scale3d(unreal.Vector(10000, 10000, 10000))
         sky_sphere.set_actor_label("SkySphere")
 
